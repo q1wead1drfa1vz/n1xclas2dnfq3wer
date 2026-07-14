@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>단진자 실험 시뮬레이터</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+    }
+    .wrap {
+      display: grid;
+      grid-template-columns: 320px 1fr 1fr;
+      gap: 16px;
+      padding: 16px;
+      min-height: 100vh;
+    }
+    .card {
+      background: #111827;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      padding: 16px;
+      overflow: hidden;
+    }
+    h1, h2 {
+      margin: 0 0 12px;
+      font-size: 18px;
+    }
+    label {
+      display: block;
+      margin-top: 10px;
+      font-size: 14px;
+      color: #cbd5e1;
+    }
+    input, button {
+      width: 100%;
+      margin-top: 6px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #475569;
+      background: #0b1220;
+      color: #e2e8f0;
+      font-size: 14px;
+    }
+    button {
+      cursor: pointer;
+      background: linear-gradient(135deg, #2563eb, #7c3aed);
+      border: none;
+      font-weight: 700;
+      margin-top: 12px;
+    }
+    button.secondary {
+      background: #1f2937;
+      border: 1px solid #475569;
+    }
+    .stats {
+      display: grid;
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .stat {
+      background: #0b1220;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .stat .v {
+      font-size: 20px;
+      font-weight: 700;
+      margin-top: 4px;
+      color: #93c5fd;
+    }
+    canvas {
+      width: 100%;
+      display: block;
+      background: radial-gradient(circle at center, #1e293b, #0b1220);
+      border-radius: 14px;
+      border: 1px solid #334155;
+    }
+    #pendulumCanvas {
+      height: 470px;
+    }
+    .plot {
+      width: 100%;
+      height: 470px;
+      margin-top: 4px;
+      background: #0b1220;
+      border-radius: 14px;
+      border: 1px solid #334155;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 13px;
+    }
+    th, td {
+      border-bottom: 1px solid #334155;
+      padding: 8px 6px;
+      text-align: center;
+    }
+    .warn {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #3f1d1d;
+      color: #fecaca;
+      display: none;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .small {
+      font-size: 12px;
+      color: #94a3b8;
+      line-height: 1.5;
+      margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>단진자 실험</h1>
+
+      <label>줄 길이 L (m)</label>
+      <input id="length" type="number" step="0.001" value="1.000" />
+
+      <label>초기각 θ (deg)</label>
+      <input id="angle" type="number" step="0.1" value="10" />
+
+      <label>중력가속도 g (m/s²)</label>
+      <input id="gravity" type="number" step="0.0001" value="9.80665" />
+
+      <label>측정 진동 수 N</label>
+      <input id="nOsc" type="number" step="1" value="10" />
+
+      <label>총 측정 시간 (N회 진동, s)</label>
+      <input id="totalTime" type="number" step="0.001" placeholder="예: 20.1" />
+
+      <button onclick="updateAll()">자동 계산</button>
+      <button class="secondary" onclick="toggleAnim()"><span id="runLabel">애니메이션 시작</span></button>
+      <button class="secondary" onclick="addMeasurement()">현재값 기록</button>
+      <button class="secondary" onclick="resetLog()">기록 초기화</button>
+
+      <div class="warn" id="warn"></div>
+
+      <div class="stats">
+        <div class="stat">
+          <div>이론 주기 T</div>
+          <div class="v" id="periodVal">-</div>
+        </div>
+        <div class="stat">
+          <div>역산 g</div>
+          <div class="v" id="gVal">-</div>
+        </div>
+        <div class="stat">
+          <div>오차율</div>
+          <div class="v" id="errVal">-</div>
+        </div>
+      </div>
+
+      <div class="small">
+        작은 각도에서 (T = 2pisqrt{L/g})를 사용합니다. 각도가 크면 실제 주기와 차이가 날 수 있습니다 [web:1][web:26].
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>진자 애니메이션</h2>
+      <canvas id="pendulumCanvas" width="900" height="470"></canvas>
+    </div>
+
+    <div class="card">
+      <h2>T vs L</h2>
+      <canvas id="plotTL" class="plot" width="900" height="470"></canvas>
+
+      <h2 style="margin-top:14px;">측정 기록</h2>
+      <table>
+        <thead>
+          <tr><th>#</th><th>L(m)</th><th>T(s)</th><th>g(m/s²)</th></tr>
+        </thead>
+        <tbody id="logBody">
+          <tr><td colspan="4">기록이 없습니다</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>T² vs L</h2>
+      <canvas id="plotT2L" class="plot" width="900" height="470"></canvas>
+      <div class="small">T² vs L 그래프는 직선이 되어야 하며, 기울기에서 g를 구할 수 있습니다 [web:16].</div>
+    </div>
+  </div>
+
+  <script>
+    const pendulumCanvas = document.getElementById('pendulumCanvas');
+    const pendulumCtx = pendulumCanvas.getContext('2d');
+    const tlCanvas = document.getElementById('plotTL');
+    const tlCtx = tlCanvas.getContext('2d');
+    const t2lCanvas = document.getElementById('plotT2L');
+    const t2lCtx = t2lCanvas.getContext('2d');
+
+    const pivot = { x: 450, y: 80 };
+    let running = false;
+    let t0 = null;
+    let logs = [];
+    const gEarth = 9.80665;
+
+    const rad = d => d * Math.PI / 180;
+    const deg = r => r * 180 / Math.PI;
+    const fmt = (x, n = 4) => Number.isFinite(x) ? x.toFixed(n) : '-';
+    const calcPeriod = (L, g) => 2 * Math.PI * Math.sqrt(L / g);
+    const calcG = (L, T) => 4 * Math.PI * Math.PI * L / (T * T);
+
+    function currentState() {
+      const L = parseFloat(document.getElementById('length').value);
+      const angleDeg = parseFloat(document.getElementById('angle').value);
+      const g = parseFloat(document.getElementById('gravity').value);
+      const nOsc = Math.max(1, parseInt(document.getElementById('nOsc').value || '10', 10));
+      const totalTimeRaw = document.getElementById('totalTime').value;
+      const totalTime = totalTimeRaw === '' ? null : parseFloat(totalTimeRaw);
+      return { L, angleDeg, g, nOsc, totalTime };
+    }
+
+    function showWarn(msg) {
+      const el = document.getElementById('warn');
+      if (msg) {
+        el.style.display = 'block';
+        el.textContent = msg;
+      } else {
+        el.style.display = 'none';
+        el.textContent = '';
+      }
+    }
+
+    function drawPendulum(theta, L, trail = []) {
+      pendulumCtx.clearRect(0, 0, pendulumCanvas.width, pendulumCanvas.height);
+
+      pendulumCtx.strokeStyle = '#334155';
+      pendulumCtx.lineWidth = 2;
+      pendulumCtx.beginPath();
+      pendulumCtx.moveTo(0, pivot.y);
+      pendulumCtx.lineTo(pendulumCanvas.width, pivot.y);
+      pendulumCtx.stroke();
+
+      pendulumCtx.fillStyle = '#cbd5e1';
+      pendulumCtx.beginPath();
+      pendulumCtx.arc(pivot.x, pivot.y, 6, 0, Math.PI * 2);
+      pendulumCtx.fill();
+
+      const scale = 220 * L;
+      const bobX = pivot.x + scale * Math.sin(theta);
+      const bobY = pivot.y + scale * Math.cos(theta);
+
+      if (trail.length > 1) {
+        pendulumCtx.strokeStyle = 'rgba(96,165,250,0.25)';
+        pendulumCtx.lineWidth = 2;
+        pendulumCtx.beginPath();
+        trail.forEach((p, i) => i === 0 ? pendulumCtx.moveTo(p.x, p.y) : pendulumCtx.lineTo(p.x, p.y));
+        pendulumCtx.stroke();
+      }
+
+      pendulumCtx.strokeStyle = '#e2e8f0';
+      pendulumCtx.lineWidth = 4;
+      pendulumCtx.beginPath();
+      pendulumCtx.moveTo(pivot.x, pivot.y);
+      pendulumCtx.lineTo(bobX, bobY);
+      pendulumCtx.stroke();
+
+      pendulumCtx.fillStyle = '#60a5fa';
+      pendulumCtx.beginPath();
+      pendulumCtx.arc(bobX, bobY, 22, 0, Math.PI * 2);
+      pendulumCtx.fill();
+
+      pendulumCtx.fillStyle = '#0f172a';
+      pendulumCtx.font = '16px Arial';
+      pendulumCtx.fillText('θ', pivot.x + 14, pivot.y + 24);
+
+      pendulumCtx.fillStyle = '#cbd5e1';
+      pendulumCtx.font = '14px Arial';
+      pendulumCtx.fillText(`L = ${L.toFixed(3)} m`, 16, 28);
+      pendulumCtx.fillText(`|θ| ≈ ${Math.abs(deg(theta)).toFixed(1)}°`, 16, 48);
+    }
+
+    function updateStats() {
+      const { L, angleDeg, g, nOsc, totalTime } = currentState();
+      if (!(L > 0) || !(g > 0)) {
+        showWarn('길이와 중력가속도는 0보다 커야 합니다.');
+        return null;
+      }
+
+      const T = calcPeriod(L, g);
+      document.getElementById('periodVal').textContent = `${fmt(T)} s`;
+
+      if (totalTime !== null && Number.isFinite(totalTime) && totalTime > 0) {
+        const Tm = totalTime / nOsc;
+        const gCalc = calcG(L, Tm);
+        const err = Math.abs((gCalc - g) / g) * 100;
+        document.getElementById('gVal').textContent = `${fmt(gCalc)} m/s²`;
+        document.getElementById('errVal').textContent = `${fmt(err, 2)} %`;
+      } else {
+        document.getElementById('gVal').textContent = '-';
+        document.getElementById('errVal').textContent = '-';
+      }
+
+      if (angleDeg > 10) showWarn('초기각이 10°보다 큽니다. 작은 각도 근사에서 오차가 커질 수 있습니다.');
+      else showWarn('');
+
+      return T;
+    }
+
+    function theoryData() {
+      const arr = [];
+      for (let L = 0.1; L <= 2.0; L += 0.02) {
+        const T = calcPeriod(L, gEarth);
+        arr.push({ L, T, T2: T * T });
+      }
+      return arr;
+    }
+
+    function drawAxes(ctx, w, h, title, xLabel, yLabel) {
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = '#0b1220';
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 5; i++) {
+        const y = 20 + (h - 70) * i / 5;
+        ctx.beginPath();
+        ctx.moveTo(50, y);
+        ctx.lineTo(w - 20, y);
+        ctx.stroke();
+      }
+      for (let i = 0; i <= 5; i++) {
+        const x = 50 + (w - 80) * i / 5;
+        ctx.beginPath();
+        ctx.moveTo(x, 20);
+        ctx.lineTo(x, h - 40);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '16px Arial';
+      ctx.fillText(title, 16, 18);
+      ctx.font = '13px Arial';
+      ctx.fillText(xLabel, w / 2 - 20, h - 10);
+      ctx.save();
+      ctx.translate(14, h / 2 + 40);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText(yLabel, 0, 0);
+      ctx.restore();
+    }
+
+    function mapPoint(x, y, xMin, xMax, yMin, yMax, w, h) {
+      const px = 50 + (x - xMin) / (xMax - xMin) * (w - 80);
+      const py = 20 + (1 - (y - yMin) / (yMax - yMin)) * (h - 70);
+      return { x: px, y: py };
+    }
+
+    function drawGraph(canvas, ctx, title, xLabel, yLabel, theoryX, theoryY, measX, measY) {
+      const w = canvas.width, h = canvas.height;
+      drawAxes(ctx, w, h, title, xLabel, yLabel);
+
+      const xAll = theoryX.concat(measX);
+      const yAll = theoryY.concat(measY);
+      const xMin = Math.min(...xAll);
+      const xMax = Math.max(...xAll);
+      const yMin = Math.min(...yAll);
+      const yMax = Math.max(...yAll);
+
+      const padY = (yMax - yMin) * 0.1 || 1;
+      const padX = (xMax - xMin) * 0.05 || 1;
+
+      const x0 = xMin - padX;
+      const x1 = xMax + padX;
+      const y0 = yMin - padY;
+      const y1 = yMax + padY;
+
+      ctx.strokeStyle = '#60a5fa';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      theoryX.forEach((x, i) => {
+        const p = mapPoint(x, theoryY[i], x0, x1, y0, y1, w, h);
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      ctx.stroke();
+
+      ctx.fillStyle = '#f59e0b';
+      measX.forEach((x, i) => {
+        const p = mapPoint(x, measY[i], x0, x1, y0, y1, w, h);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      ctx.fillStyle = '#93c5fd';
+      ctx.font = '12px Arial';
+      ctx.fillText('     이론값', w - 110, 24);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(w - 110, 30, 10, 10);
+      ctx.fillStyle = '#93c5fd';
+      ctx.fillRect(w - 110, 14, 10, 10);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText('측정값 점', w - 92, 39);
+    }
+
+    function updatePlots() {
+      const { L, g } = currentState();
+      const theory = theoryData();
+
+      const meas = logs.length
+        ? logs.map(d => ({ L: d.L, T: d.T, T2: d.T * d.T }))
+        : [{ L, T: calcPeriod(L, g), T2: calcPeriod(L, g) ** 2 }];
+
+      drawGraph(
+        tlCanvas,
+        tlCtx,
+        'T vs L',
+        'L (m)',
+        'T (s)',
+        theory.map(d => d.L),
+        theory.map(d => d.T),
+        meas.map(d => d.L),
+        meas.map(d => d.T)
+      );
+
+      drawGraph(
+        t2lCanvas,
+        t2lCtx,
+        'T² vs L',
+        'L (m)',
+        'T² (s²)',
+        theory.map(d => d.L),
+        theory.map(d => d.T2),
+        meas.map(d => d.L),
+        meas.map(d => d.T2)
+      );
+    }
+
+    function updateLogTable() {
+      const tbody = document.getElementById('logBody');
+      if (!logs.length) {
+        tbody.innerHTML = `<tr><td colspan="4">기록이 없습니다</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = logs.map((d, i) =>
+        `<tr><td>${i + 1}</td><td>${d.L.toFixed(3)}</td><td>${d.T.toFixed(4)}</td><td>${d.g.toFixed(4)}</td></tr>`
+      ).join('');
+    }
+
+    function updateAll() {
+      updateStats();
+      const { L, angleDeg } = currentState();
+      drawPendulum(rad(angleDeg), L, []);
+      updateLogTable();
+      updatePlots();
+    }
+
+    function addMeasurement() {
+      const { L, nOsc, totalTime } = currentState();
+      if (!(L > 0)) return;
+      if (!(totalTime > 0)) {
+        showWarn('현재값 기록을 하려면 총 측정 시간 값을 먼저 입력하세요.');
+        return;
+      }
+      const Tm = totalTime / nOsc;
+      const gCalc = calcG(L, Tm);
+      logs.push({ L, T: Tm, g: gCalc });
+      updateLogTable();
+      updatePlots();
+    }
+
+    function resetLog() {
+      logs = [];
+      updateLogTable();
+      updatePlots();
+    }
+
+    function toggleAnim() {
+      running = !running;
+      document.getElementById('runLabel').textContent = running ? '애니메이션 정지' : '애니메이션 시작';
+      if (running) {
+        t0 = null;
+        requestAnimationFrame(loop);
+      }
+    }
+
+    function loop(ts) {
+      if (!running) return;
+      if (!t0) t0 = ts;
+      const { L, angleDeg, g } = currentState();
+      const T = calcPeriod(Math.max(0.001, L), Math.max(0.001, g));
+      const w = 2 * Math.PI / T;
+      const theta0 = rad(angleDeg);
+      const time = (ts - t0) / 1000;
+      const theta = theta0 * Math.cos(w * time);
+
+      const scale = 220 * L;
+      const trail = [];
+      for (let i = 0; i < 50; i++) {
+        const tt = Math.max(0, time - i * 0.025);
+        const th = theta0 * Math.cos(w * tt);
+        trail.unshift({
+          x: pivot.x + scale * Math.sin(th),
+          y: pivot.y + scale * Math.cos(th)
+        });
+      }
+
+      drawPendulum(theta, L, trail);
+      requestAnimationFrame(loop);
+    }
+
+    ['length', 'angle', 'gravity', 'nOsc', 'totalTime'].forEach(id => {
+      document.getElementById(id).addEventListener('input', updateAll);
+    });
+
+    updateAll();
+  </script>
+</body>
+</html>
